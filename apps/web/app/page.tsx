@@ -9,10 +9,11 @@ import HomeDiscoveryStack from '@/components/home/HomeDiscoveryStack'
 import HomeDropRail from '@/components/home/HomeDropRail'
 import HomeCommunityFits from '@/components/home/HomeCommunityFits'
 import HomeTeamSection from '@/components/home/HomeTeamSection'
+import HomeProductPreviewRail from '@/components/home/HomeProductPreviewRail'
 import { createClient } from '@/lib/supabase/server'
-import { logger } from '@/lib/logger'
 import { fetchHomeDrops } from '@/lib/marketplace/drops'
 import { fetchHomeCommunityFits } from '@/lib/marketplace/community-fits'
+import { ACTIVE_LISTING_COUNT, curatedProducts } from '@/lib/marketplace/products'
 
 // Marketplace data feels live but is edge-cached for 60s; protects Supabase from N concurrent reads.
 export const revalidate = 60
@@ -22,47 +23,41 @@ type HomeMetrics = {
   freshCount: number
 }
 
-/**
- * Counting active listings is non-critical for rendering. If Supabase blips we serve the page
- * with conservative zeros so a dashboard outage cannot 500 the homepage.
- */
-async function loadMetrics(supabase: Awaited<ReturnType<typeof createClient>>): Promise<HomeMetrics> {
-  try {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-    const [listing, fresh] = await Promise.all([
-      supabase
-        .from('products')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .eq('approval_status', 'approved'),
-      supabase
-        .from('products')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .eq('approval_status', 'approved')
-        .gte('created_at', sevenDaysAgo),
-    ])
+type HomeProductPreview = {
+  id: string
+  slug?: string | null
+  name: string
+  title?: string | null
+  brand?: string | null
+  images?: string[] | null
+  image_url?: string | null
+  category?: string | null
+  size?: string | null
+  price: number | null
+  is_sold?: boolean | null
+  reserved_quantity?: number | null
+  stock_quantity?: number | null
+}
 
-    return {
-      listingCount: listing.count ?? 0,
-      freshCount: fresh.count ?? 0,
-    }
-  } catch (cause) {
-    logger.warn(
-      'home: loadMetrics failed; rendering with zeros',
-      cause instanceof Error ? { message: cause.message } : undefined
-    )
-    return { listingCount: 0, freshCount: 0 }
+async function loadMetrics(): Promise<HomeMetrics> {
+  return {
+    listingCount: ACTIVE_LISTING_COUNT,
+    freshCount: ACTIVE_LISTING_COUNT,
   }
+}
+
+async function loadHomepageProducts(): Promise<HomeProductPreview[]> {
+  return curatedProducts.slice(0, 12)
 }
 
 export default async function Home() {
   const supabase = await createClient()
 
-  const [metrics, drops, fits] = await Promise.all([
-    loadMetrics(supabase),
+  const [metrics, drops, fits, productPreview] = await Promise.all([
+    loadMetrics(),
     fetchHomeDrops(supabase),
     fetchHomeCommunityFits(supabase),
+    loadHomepageProducts(),
   ])
 
   return (
@@ -78,6 +73,7 @@ export default async function Home() {
 
         <HomeSellerSplit />
         <HomeDiscoveryStack />
+        <HomeProductPreviewRail products={productPreview} />
 
         {drops.length > 0 ? <HomeDropRail drops={drops} title="Latest drops" /> : null}
 

@@ -10,8 +10,8 @@ import StructuredData from '@/components/StructuredData'
 import StartConversationButton from '@/components/messages/StartConversationButton'
 import ProductImageGallery from '@/components/product/ProductImageGallery'
 import ProductSaveButton from '@/components/product/ProductSaveButton'
-import { logger } from '@/lib/logger'
 import { fetchApprovedStoreById } from '@/lib/marketplace/public'
+import { findCuratedProductBySlugOrId } from '@/lib/marketplace/products'
 import { buildMetadata } from '@/lib/seo/metadata'
 import { breadcrumbSchema } from '@/lib/seo/schema'
 import { buildProductSchema } from '@/lib/seo/schemas'
@@ -20,26 +20,7 @@ import { formatINR } from '@/lib/utils/currency'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
-const getProduct = async (id: string) => {
-  const supabase = await createClient()
-  const { data: product, error } = await supabase
-    .from('products')
-    .select('*')
-    .eq('id', id)
-    .eq('is_active', true)
-    .eq('approval_status', 'approved')
-    .maybeSingle()
-
-  if (error) {
-    logger.error('Product detail query failed', {
-      productId: id,
-      message: error.message,
-      code: error.code,
-    })
-  }
-
-  return product
-}
+const getProduct = async (idOrSlug: string) => findCuratedProductBySlugOrId(idOrSlug)
 
 const getStore = async (vendorId: string | null | undefined) => {
   if (!vendorId) {
@@ -99,10 +80,11 @@ export async function generateMetadata({
   }
 
   const productTitle = product.title ?? product.name
+  const productPathSegment = product.slug ?? product.id
   const brand = product.brand ?? 'Vintage'
   const size = product.size ?? 'Free'
   const condition = formatCondition(product.condition)
-  const canonical = `https://www.roorq.com/products/${product.id}`
+  const canonical = `https://www.roorq.com/products/${productPathSegment}`
   const title = `${brand} ${productTitle} - Size ${size} Vintage | Roorq`
   const description = `Buy this ${condition} ${brand} ${productTitle} in size ${size} on Roorq. Verified vintage, INR ${product.price}.`
   const image = product.images?.[0] ?? '/opengraph-image'
@@ -142,6 +124,7 @@ export default async function ProductDetailPage({
     notFound()
   }
 
+  const productPathSegment = product.slug ?? product.id
   const savings = product.retail_price
     ? Math.round(((product.retail_price - product.price) / product.retail_price) * 100)
     : 0
@@ -177,7 +160,7 @@ export default async function ProductDetailPage({
           breadcrumbSchema([
             { name: 'Home', path: '/' },
             { name: 'Shop', path: '/shop' },
-            { name: product.name, path: `/products/${product.id}` },
+            { name: product.name, path: `/products/${productPathSegment}` },
           ]),
         ]}
       />

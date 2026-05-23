@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Heart } from 'lucide-react'
 import { formatINR } from '@/lib/utils/currency'
+import { toProductCardImage } from '@/lib/utils/product-images'
 import { readWishlistIds, toggleWishlistId, WISHLIST_UPDATED_EVENT } from '@/lib/wishlist'
 
 type ShopProductCardProduct = {
@@ -18,9 +19,16 @@ type ShopProductCardProduct = {
   category?: string | null
   size?: string | null
   price: number | null
+  retail_price?: number | null
+  originalPrice?: number | null
   is_sold?: boolean | null
   reserved_quantity?: number | null
   stock_quantity?: number | null
+}
+
+type ShopProductCardProps = {
+  product: ShopProductCardProduct
+  priority?: boolean
 }
 
 const FALLBACK_IMAGE = '/roorq-final7.png'
@@ -34,7 +42,7 @@ const isOutOfStock = (product: ShopProductCardProduct) => {
   return stock - reserved <= 0
 }
 
-export default function ShopProductCard({ product }: { product: ShopProductCardProduct }) {
+export default function ShopProductCard({ product, priority = false }: ShopProductCardProps) {
   const [isLiked, setIsLiked] = useState(false)
 
   useEffect(() => {
@@ -52,8 +60,10 @@ export default function ShopProductCard({ product }: { product: ShopProductCardP
   const title = (product.title || product.name || '').toUpperCase()
   const brand = product.brand || 'Vintage'
   const size = product.size || 'Free'
+  const category = product.category || 'Apparel'
   const price = Number(product.price ?? 0)
-  const imageUrl = product.image_url || product.images?.[0] || FALLBACK_IMAGE
+  const originalPrice = Number(product.retail_price ?? product.originalPrice ?? 0)
+  const imageUrl = toProductCardImage(product.image_url || product.images?.[0] || FALLBACK_IMAGE)
   const sold = isOutOfStock(product)
 
   const triggerLike = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>) => {
@@ -71,7 +81,10 @@ export default function ShopProductCard({ product }: { product: ShopProductCardP
             src={imageUrl}
             alt={`${title} – ${brand}`}
             fill
-            sizes="(max-width:640px) 50vw,(max-width:1024px) 33vw,25vw"
+            sizes="(max-width:640px) 50vw,(max-width:1024px) 33vw,20vw"
+            quality={68}
+            priority={priority}
+            loading={priority ? undefined : 'lazy'}
             className="object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
           {sold ? (
@@ -86,9 +99,20 @@ export default function ShopProductCard({ product }: { product: ShopProductCardP
             {title}
           </h3>
           <p className="mt-1 text-[11px] text-rq-ink-muted">
-            {size} · {brand}
+            {size} · {category}
           </p>
-          <p className="mt-1.5 text-[14px] font-bold text-rq-brand">{formatINR(price)}</p>
+          <p className="mt-1 text-[11px] text-rq-ink-muted">{brand}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <p className="text-[14px] font-bold text-rq-brand">{formatINR(price)}</p>
+              {originalPrice > price ? (
+                <p className="text-[11px] text-rq-ink-muted line-through">{formatINR(originalPrice)}</p>
+              ) : null}
+            </div>
+            <span className="rounded-full border border-rq-line px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-rq-ink">
+              View
+            </span>
+          </div>
         </div>
       </Link>
 

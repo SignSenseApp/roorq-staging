@@ -4,10 +4,9 @@ import { ChevronDown, X } from 'lucide-react'
 import Footer from '@/components/Footer'
 import ShopProductCard from '@/components/product/ShopProductCard'
 import StructuredData from '@/components/StructuredData'
-import { createClient } from '@/lib/supabase/server'
-import { logger } from '@/lib/logger'
 import { breadcrumbSchema, collectionSchema } from '@/lib/seo/schema'
-import { escapeIlikeValue, sanitizeSearchQuery } from '@/lib/search/query'
+import { sanitizeSearchQuery } from '@/lib/search/query'
+import { curatedProducts, filterCuratedProducts, paginateCuratedProducts } from '@/lib/marketplace/products'
 
 export const revalidate = 60
 
@@ -129,82 +128,29 @@ export default async function ShopPage({
     page: getFirstParam(searchParams.page),
   }
   const currentPage = parsePositiveInt(resolvedSearchParams.page, 1)
-  const from = (currentPage - 1) * PAGE_SIZE
-  const to = from + PAGE_SIZE - 1
-
-  const supabase = await createClient()
-
-  let query = supabase
-    .from('products')
-    .select('*', { count: 'exact' })
-    .eq('is_active', true)
-    .eq('approval_status', 'approved')
-
-  if (resolvedSearchParams.category) {
-    if (resolvedSearchParams.category === 'sale') {
-      query = query.gt('retail_price', 0)
-    } else {
-      query = query.eq('category', resolvedSearchParams.category)
-    }
-  }
-
-  if (resolvedSearchParams.gender) {
-    query = query.eq('gender', resolvedSearchParams.gender)
-  }
-
-  if (resolvedSearchParams.brand) {
-    query = query.ilike('brand', `%${resolvedSearchParams.brand}%`)
-  }
-
-  if (resolvedSearchParams.size) {
-    query = query.eq('size', resolvedSearchParams.size)
-  }
-
-  if (resolvedSearchParams.condition) {
-    query = query.eq('condition', resolvedSearchParams.condition)
-  }
-
-  const minPrice = parsePositiveInt(resolvedSearchParams.minPrice, 0)
-  if (minPrice > 0) query = query.gte('price', minPrice)
-
-  const maxPrice = parsePositiveInt(resolvedSearchParams.maxPrice, 0)
-  if (maxPrice > 0) query = query.lte('price', maxPrice)
-
-  if (resolvedSearchParams.stock === 'in_stock') {
-    query = query.gt('stock_quantity', 0)
-  }
 
   const rawSearchTerm = resolvedSearchParams.q ?? resolvedSearchParams.search ?? resolvedSearchParams.tag
   const searchTerm = rawSearchTerm ? sanitizeSearchQuery(rawSearchTerm) : ''
-  if (searchTerm) {
-    const escapedSearchTerm = escapeIlikeValue(searchTerm)
-    query = query.or(
-      `name.ilike.%${escapedSearchTerm}%,description.ilike.%${escapedSearchTerm}%,brand.ilike.%${escapedSearchTerm}%`
-    )
-  }
+  const minPrice = parsePositiveInt(resolvedSearchParams.minPrice, 0)
+  const maxPrice = parsePositiveInt(resolvedSearchParams.maxPrice, 0)
 
-  switch (resolvedSearchParams.sort) {
-    case 'price_asc':
-      query = query.order('price', { ascending: true })
-      break
-    case 'price_desc':
-      query = query.order('price', { ascending: false })
-      break
-    case 'bestsellers':
-      query = query.order('sales_count', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false })
-      break
-    case 'newest':
-    default:
-      query = query.order('created_at', { ascending: false })
-      break
-  }
-  query = query.range(from, to)
+  const filteredProducts = filterCuratedProducts(curatedProducts, {
+    category: resolvedSearchParams.category,
+    brand: resolvedSearchParams.brand,
+    search: searchTerm,
+    size: resolvedSearchParams.size,
+    condition: resolvedSearchParams.condition,
+    minPrice,
+    maxPrice,
+    inStockOnly: resolvedSearchParams.stock === 'in_stock',
+    sort: resolvedSearchParams.sort,
+  })
 
-  const { data: products, error, count } = await query
-
-  if (error) {
-    logger.error('Error fetching products', error instanceof Error ? error : undefined)
-  }
+  const { items: mergedProducts, totalResults, totalPages } = paginateCuratedProducts(
+    filteredProducts,
+    currentPage,
+    PAGE_SIZE
+  )
 
   const categoryLabels: Record<string, string> = {
     't-shirt': 'T-Shirts',
@@ -252,8 +198,6 @@ export default async function ShopPage({
     { name: 'Kids', value: 'kids' },
   ]
 
-  const totalResults = count ?? products?.length ?? 0
-  const totalPages = Math.max(1, Math.ceil(totalResults / PAGE_SIZE))
 
   const buildShopHref = (overrides: Partial<ShopSearchParams>) => {
     const params = new URLSearchParams()
@@ -493,10 +437,10 @@ export default async function ShopPage({
         ) : null}
 
         <div className="mt-6">
-          {products && products.length > 0 ? (
+          {mergedProducts.length > 0 ? (
             <>
               <div className="grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                {products.map((product) => (
+                {mergedProducts.map((product) => (
                   <ShopProductCard key={product.id} product={product} />
                 ))}
               </div>
@@ -508,9 +452,9 @@ export default async function ShopPage({
                 <div className="flex gap-2">
                   <Link
                     href={buildShopHref({ page: currentPage > 1 ? String(currentPage - 1) : '1' })}
-                    aria-disabled={currentPage <= 1}
+                    aria-disabled={currentPage <= 1 || totalPages <= 1}
                     className={`rounded-full border px-4 py-2 text-[11px] font-bold uppercase tracking-wide ${
-                      currentPage <= 1
+                      currentPage <= 1 || totalPages <= 1
                         ? 'pointer-events-none border-rq-line text-rq-ink-muted/50'
                         : 'border-rq-ink text-rq-ink'
                     }`}
@@ -521,9 +465,9 @@ export default async function ShopPage({
                     href={buildShopHref({
                       page: currentPage < totalPages ? String(currentPage + 1) : String(totalPages),
                     })}
-                    aria-disabled={currentPage >= totalPages}
+                    aria-disabled={currentPage >= totalPages || totalPages <= 1}
                     className={`rounded-full border px-4 py-2 text-[11px] font-bold uppercase tracking-wide ${
-                      currentPage >= totalPages
+                      currentPage >= totalPages || totalPages <= 1
                         ? 'pointer-events-none border-rq-line text-rq-ink-muted/50'
                         : 'border-rq-ink text-rq-ink'
                     }`}
@@ -537,7 +481,7 @@ export default async function ShopPage({
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <h3 className="text-xl font-black uppercase tracking-widest text-rq-ink-muted">No products found</h3>
               <p className="mt-2 max-w-md text-sm text-rq-ink-muted">
-                {error ? 'There was a problem loading products.' : "We couldn't find any items matching your filters."}
+                We couldn&apos;t find any items matching your filters.
               </p>
               <Link
                 href="/shop"

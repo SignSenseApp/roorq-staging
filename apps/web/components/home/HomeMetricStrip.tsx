@@ -25,11 +25,11 @@ const buildCards = ({ listingCount, freshCount }: HomeMetricStripProps): MetricC
     detail: 'Safe. Fast. Reliable.',
   },
   {
-    href: '/shop?sort=newest',
+    href: '/shop',
     icon: Sparkles,
-    label: `${formatCount(Math.max(listingCount, freshCount))}`,
-    value: 'Live Listings',
-    detail: 'Fresh pieces, every day.',
+    label: `${formatCount(listingCount)}`,
+    value: 'Active Listings',
+    detail: 'Curated drop pieces live now.',
   },
   {
     href: '/sellers',
